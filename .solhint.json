@@ -1,0 +1,9 @@
+{
+  "extends": "solhint:recommended",
+  "rules": {
+    "max-states-count": ["error", 20],
+    "function-max-lines": ["warn", 50],
+    "no-complex-fallback": "error",
+    "no-unused-vars": "error"
+  }
+}
