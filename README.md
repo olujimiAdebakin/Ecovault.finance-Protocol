@@ -1019,4 +1019,773 @@ cast send $DIAMOND "registerUser()" \
 # Step 3: Create Campaign
 # ========================================
 echo "Creating campaign..."
-CAMPAIGN_TX=$(cast send $DIAMOND "createNewCampaign(string,string,uint256,address,uint
+CAMPAIGN_TX=$(cast send $DIAMOND "createNewCampaign(string,string,uint256,address,uint64)" \
+  "Ocean Cleanup Initiative" \
+  "Remove 10,000 tons of plastic from Pacific Ocean" \
+  "1000000000000000000000" \
+  "0x0000000000000000000000000000000000000000" \
+  "2592000" \
+  --private-key $CREATOR_KEY \
+  --rpc-url $RPC \
+  --json)
+
+# Extract campaign address from logs
+CAMPAIGN=$(echo $CAMPAIGN_TX | jq -r '.logs[0].topics[2]')
+echo "Campaign deployed at: $CAMPAIGN"
+
+# ========================================
+# Step 4: Create Milestones
+# ========================================
+echo "Creating milestones..."
+
+# Milestone 1: Equipment Purchase (25%)
+cast send $CAMPAIGN "createMilestone(string,string,uint32,uint64,uint8)" \
+  "Equipment Procurement" \
+  "Purchase ocean cleanup vessels and equipment" \
+  "2500" \
+  "$(date -d '+30 days' +%s)" \
+  "0" \
+  --private-key $CREATOR_KEY \
+  --rpc-url $RPC
+
+# Milestone 2: Operations (50%)
+cast send $CAMPAIGN "createMilestone(string,string,uint32,uint64,uint8)" \
+  "Cleanup Operations" \
+  "6-month ocean cleanup operations" \
+  "5000" \
+  "$(date -d '+180 days' +%s)" \
+  "1" \
+  --private-key $CREATOR_KEY \
+  --rpc-url $RPC
+
+# Milestone 3: Impact Report (25%)
+cast send $CAMPAIGN "createMilestone(string,string,uint32,uint64,uint8)" \
+  "Impact Measurement" \
+  "Third-party verified impact assessment" \
+  "2500" \
+  "$(date -d '+210 days' +%s)" \
+  "3" \
+  --private-key $CREATOR_KEY \
+  --rpc-url $RPC
+
+# ========================================
+# Step 5: Donor Registration & Donation
+# ========================================
+echo "Registering donor..."
+cast send $DIAMOND "registerUser()" \
+  --private-key $DONOR_KEY \
+  --rpc-url $RPC
+
+# Wait for KYC verification (off-chain)
+sleep 5
+
+echo "Making donation..."
+cast send $CAMPAIGN "donate(uint256)" \
+  "100000000000000000000" \
+  --value 100ether \
+  --private-key $DONOR_KEY \
+  --rpc-url $RPC
+
+# ========================================
+# Step 6: Submit Evidence for Milestone 1
+# ========================================
+echo "Submitting evidence..."
+cast send $CAMPAIGN "submitEvidence(uint32,string)" \
+  "1" \
+  "ipfs://QmEquipmentPurchaseReceipts..." \
+  --private-key $CREATOR_KEY \
+  --rpc-url $RPC
+
+# ========================================
+# Step 7: DAO Voting
+# ========================================
+echo "Voting on milestone..."
+cast send $DIAMOND "submitVote(uint256,uint32,bool)" \
+  "$(cast call $DIAMOND 'getCampaignAddress(uint256)' $CAMPAIGN)" \
+  "1" \
+  "true" \
+  --private-key $DONOR_KEY \
+  --rpc-url $RPC
+
+# ========================================
+# Step 8: Aggregate Votes (Governance)
+# ========================================
+echo "Aggregating votes..."
+cast send $DIAMOND "aggregateVotes(uint256,uint32)" \
+  "$(cast call $DIAMOND 'getCampaignAddress(uint256)' $CAMPAIGN)" \
+  "1" \
+  --private-key $GOVERNANCE_KEY \
+  --rpc-url $RPC
+
+# ========================================
+# Step 9: Withdraw Milestone Funds
+# ========================================
+echo "Withdrawing milestone funds..."
+cast send $CAMPAIGN "withdrawMilestoneFunds(uint32)" \
+  "1" \
+  --private-key $CREATOR_KEY \
+  --rpc-url $RPC
+
+echo "Campaign lifecycle complete!"
+```
+
+---
+
+### Frontend Integration (JavaScript/TypeScript)
+
+```javascript
+import { ethers } from 'ethers';
+
+// Contract ABIs
+import DiamondABI from './abis/Diamond.json';
+import CampaignInstanceABI from './abis/CampaignInstance.json';
+
+// Configuration
+const DIAMOND_ADDRESS = '0xYourDiamondAddress';
+const provider = new ethers.providers.Web3Provider(window.ethereum);
+const signer = provider.getSigner();
+
+// Initialize contracts
+const diamond = new ethers.Contract(DIAMOND_ADDRESS, DiamondABI, signer);
+
+// ========================================
+// User Registration
+// ========================================
+async function registerUser() {
+  try {
+    const tx = await diamond.registerUser();
+    await tx.wait();
+    console.log('User registered successfully');
+    return tx;
+  } catch (error) {
+    console.error('Registration failed:', error);
+    throw error;
+  }
+}
+
+// ========================================
+// Check KYB Status
+// ========================================
+async function checkKYBStatus(userAddress) {
+  try {
+    const [hasKYB, expiry, issuer] = await diamond.isKYBVerified(userAddress);
+    
+    return {
+      verified: hasKYB,
+      expiresAt: new Date(expiry * 1000),
+      issuer: issuer,
+      isExpired: expiry > 0 && Date.now() / 1000 > expiry
+    };
+  } catch (error) {
+    console.error('KYB check failed:', error);
+    return { verified: false };
+  }
+}
+
+// ========================================
+// Create Campaign
+// ========================================
+async function createCampaign(campaignData) {
+  const { title, description, goalAmount, token, durationDays } = campaignData;
+  
+  try {
+    // Convert duration to seconds
+    const duration = durationDays * 24 * 60 * 60;
+    
+    // Create campaign
+    const tx = await diamond.createNewCampaign(
+      title,
+      description,
+      ethers.utils.parseEther(goalAmount),
+      token || ethers.constants.AddressZero, // address(0) for ETH
+      duration
+    );
+    
+    const receipt = await tx.wait();
+    
+    // Parse CampaignRegistered event
+    const event = receipt.events?.find(e => e.event === 'CampaignRegistered');
+    const campaignId = event?.args?.campaignId;
+    const campaignAddress = event?.args?.campaignAddress;
+    
+    console.log(`Campaign created: ID=${campaignId}, Address=${campaignAddress}`);
+    
+    return { campaignId, campaignAddress, receipt };
+  } catch (error) {
+    console.error('Campaign creation failed:', error);
+    throw error;
+  }
+}
+
+// ========================================
+// Donate to Campaign
+// ========================================
+async function donate(campaignAddress, amount, isNativeToken = true) {
+  const campaign = new ethers.Contract(campaignAddress, CampaignInstanceABI, signer);
+  
+  try {
+    const amountWei = ethers.utils.parseEther(amount);
+    
+    let tx;
+    if (isNativeToken) {
+      // Native ETH donation
+      tx = await campaign.donate(amountWei, { value: amountWei });
+    } else {
+      // ERC20 donation (requires prior approval)
+      tx = await campaign.donate(amountWei);
+    }
+    
+    const receipt = await tx.wait();
+    console.log('Donation successful');
+    
+    return receipt;
+  } catch (error) {
+    console.error('Donation failed:', error);
+    throw error;
+  }
+}
+
+// ========================================
+// Create Milestone
+// ========================================
+async function createMilestone(campaignAddress, milestoneData) {
+  const campaign = new ethers.Contract(campaignAddress, CampaignInstanceABI, signer);
+  const { title, description, percentage, deadlineDays, type } = milestoneData;
+  
+  try {
+    // Calculate deadline timestamp
+    const deadline = Math.floor(Date.now() / 1000) + (deadlineDays * 24 * 60 * 60);
+    
+    // Convert percentage to basis points (25% = 2500)
+    const basisPoints = percentage * 100;
+    
+    const tx = await campaign.createMilestone(
+      title,
+      description,
+      basisPoints,
+      deadline,
+      type // 0=FUNDING_PROPOSAL, 1=WORK_DELIVERY, 2=FINANCIAL_REPORT, 3=IMPACT_MEASUREMENT
+    );
+    
+    const receipt = await tx.wait();
+    
+    // Parse MilestoneCreated event
+    const event = receipt.events?.find(e => e.event === 'MilestoneCreated');
+    const milestoneId = event?.args?.milestoneId;
+    
+    console.log(`Milestone created: ID=${milestoneId}`);
+    
+    return { milestoneId, receipt };
+  } catch (error) {
+    console.error('Milestone creation failed:', error);
+    throw error;
+  }
+}
+
+// ========================================
+// Submit Evidence
+// ========================================
+async function submitEvidence(campaignAddress, milestoneId, evidenceURI) {
+  const campaign = new ethers.Contract(campaignAddress, CampaignInstanceABI, signer);
+  
+  try {
+    const tx = await campaign.submitEvidence(milestoneId, evidenceURI);
+    const receipt = await tx.wait();
+    
+    console.log('Evidence submitted successfully');
+    return receipt;
+  } catch (error) {
+    console.error('Evidence submission failed:', error);
+    throw error;
+  }
+}
+
+// ========================================
+// Vote on Milestone
+// ========================================
+async function voteOnMilestone(campaignId, milestoneId, approve) {
+  try {
+    const tx = await diamond.submitVote(campaignId, milestoneId, approve);
+    const receipt = await tx.wait();
+    
+    console.log(`Vote submitted: ${approve ? 'Approved' : 'Rejected'}`);
+    return receipt;
+  } catch (error) {
+    console.error('Voting failed:', error);
+    throw error;
+  }
+}
+
+// ========================================
+// Get Donor Info
+// ========================================
+async function getDonorInfo(donorAddress) {
+  try {
+    const [votingPower, totalDonations, tier] = await Promise.all([
+      diamond.getVotingPower(donorAddress),
+      diamond.getTotalDonations(donorAddress),
+      diamond.getDonorTier(donorAddress)
+    ]);
+    
+    return {
+      votingPower: ethers.utils.formatEther(votingPower),
+      totalDonations: ethers.utils.formatEther(totalDonations),
+      tier: tier.toNumber(),
+      tierName: getTierName(tier.toNumber())
+    };
+  } catch (error) {
+    console.error('Failed to get donor info:', error);
+    throw error;
+  }
+}
+
+function getTierName(tier) {
+  const tiers = ['None', 'Bronze', 'Silver', 'Gold', 'Platinum'];
+  return tiers[tier] || 'Unknown';
+}
+
+// ========================================
+// React Hook Example
+// ========================================
+import { useState, useEffect } from 'react';
+
+function useCampaignData(campaignAddress) {
+  const [campaign, setCampaign] = useState(null);
+  const [loading, setLoading] = useState(true);
+  
+  useEffect(() => {
+    async function fetchCampaignData() {
+      try {
+        const contract = new ethers.Contract(
+          campaignAddress,
+          CampaignInstanceABI,
+          provider
+        );
+        
+        const [
+          creator,
+          title,
+          description,
+          goalAmount,
+          totalRaised,
+          deadline,
+          state,
+          tokenAddress
+        ] = await Promise.all([
+          contract.getCreator(),
+          contract.title(),
+          contract.description(),
+          contract.getGoalAmount(),
+          contract.getTotalRaised(),
+          contract.getDeadline(),
+          contract.getCampaignState(),
+          contract.getTokenAddress()
+        ]);
+        
+        setCampaign({
+          address: campaignAddress,
+          creator,
+          title,
+          description,
+          goalAmount: ethers.utils.formatEther(goalAmount),
+          totalRaised: ethers.utils.formatEther(totalRaised),
+          deadline: new Date(deadline * 1000),
+          state: ['Active', 'Paused', 'Successful', 'Failed', 'Cancelled'][state],
+          isNativeToken: tokenAddress === ethers.constants.AddressZero,
+          tokenAddress,
+          progress: (totalRaised / goalAmount) * 100
+        });
+      } catch (error) {
+        console.error('Failed to fetch campaign data:', error);
+      } finally {
+        setLoading(false);
+      }
+    }
+    
+    fetchCampaignData();
+  }, [campaignAddress]);
+  
+  return { campaign, loading };
+}
+
+// Export functions
+export {
+  registerUser,
+  checkKYBStatus,
+  createCampaign,
+  donate,
+  createMilestone,
+  submitEvidence,
+  voteOnMilestone,
+  getDonorInfo,
+  useCampaignData
+};
+```
+
+---
+
+## 🛠️ Technologies Used
+
+| Technology | Purpose | Version |
+|------------|---------|---------|
+| **Solidity** | Smart contract language | 0.8.20+ |
+| **Foundry** | Development framework | Latest |
+| **EIP-2535 Diamond** | Modular architecture | Standard |
+| **OpenZeppelin** | Security libraries | 5.0.0 |
+| **Chainlink Automation** | Automated operations | v2.0 |
+| **Chainlink Oracles** | External data feeds | Latest |
+| **ONCHAINID** | Decentralized identity | ERC-734/735 |
+| **ERC-1167** | Minimal proxy clones | Standard |
+
+### Key Dependencies
+
+```toml
+[dependencies]
+# OpenZeppelin Contracts
+forge-std = { git = "https://github.com/foundry-rs/forge-std", tag = "v1.7.0" }
+openzeppelin-contracts = { git = "https://github.com/OpenZeppelin/openzeppelin-contracts", tag = "v5.0.0" }
+
+# Chainlink
+chainlink = { git = "https://github.com/smartcontractkit/chainlink", tag = "v2.0.0" }
+
+# ONCHAINID
+onchainid = { git = "https://github.com/onchain-id/solidity", tag = "v4.0.0" }
+```
+
+---
+
+## 🧪 Testing
+
+### Run Tests
+
+```bash
+# Run all tests
+forge test
+
+# Run with verbosity (show logs)
+forge test -vvv
+
+# Run specific test file
+forge test --match-path test/CampaignInstance.t.sol
+
+# Run specific test function
+forge test --match-test testDonation
+
+# Run with gas reporting
+forge test --gas-report
+
+# Run with coverage
+forge coverage
+
+# Generate coverage report (HTML)
+forge coverage --report lcov
+genhtml lcov.info -o coverage
+```
+
+### Test Structure
+
+```
+test/
+├── unit/
+│   ├── Diamond.t.sol           # Diamond proxy tests
+│   ├── IdentityFacet.t.sol     # Identity management tests
+│   ├── CampaignFactory.t.sol   # Campaign creation tests
+│   └── CampaignInstance.t.sol  # Campaign lifecycle tests
+├── integration/
+│   ├── EndToEnd.t.sol          # Full campaign lifecycle
+│   ├── DAOVoting.t.sol         # Governance tests
+│   └── OracleIntegration.t.sol # Oracle verification tests
+├── fork/
+│   └── SepoliaFork.t.sol       # Mainnet fork tests
+└── helpers/
+    └── TestHelpers.sol         # Shared test utilities
+```
+
+### Example Test
+
+```solidity
+// test/unit/CampaignInstance.t.sol
+pragma solidity ^0.8.20;
+
+import "forge-std/Test.sol";
+import "../src/CampaignInstance.sol";
+
+contract CampaignInstanceTest is Test {
+    CampaignInstance campaign;
+    address creator = address(0x1);
+    address donor = address(0x2);
+    
+    function setUp() public {
+        campaign = new CampaignInstance(1, address(this));
+        
+        vm.prank(creator);
+        campaign.initializeCampaign(
+            creator,
+            1,
+            address(this),
+            "Test Campaign",
+            "Description",
+            1000 ether,
+            address(0),
+            30 days
+        );
+    }
+    
+    function testDonation() public {
+        vm.deal(donor, 10 ether);
+        
+        vm.prank(donor);
+        campaign.donate{value: 10 ether}(10 ether);
+        
+        assertEq(campaign.getTotalRaised(), 10 ether);
+        assertEq(campaign.getDonorBalance(donor), 10 ether);
+    }
+    
+    function testRefundOnFailedCampaign() public {
+        // Donate
+        vm.deal(donor, 10 ether);
+        vm.prank(donor);
+        campaign.donate{value: 10 ether}(10 ether);
+        
+        // Fast forward past deadline
+        vm.warp(block.timestamp + 31 days);
+        
+        // Finalize (should fail - not enough funds)
+        campaign.finalizeCampaign();
+        
+        // Claim refund
+        vm.prank(donor);
+        campaign.claimRefund();
+        
+        assertEq(donor.balance, 10 ether);
+        assertEq(campaign.getDonorBalance(donor), 0);
+    }
+}
+```
+
+---
+
+## 🤝 Contributing
+
+We welcome contributions from the community! Here's how to get involved:
+
+### Contribution Workflow
+
+1. **Fork the Repository**
+   ```bash
+   git clone https://github.com/YourUsername/ecovault-finance.git
+   cd ecovault-finance
+   ```
+
+2. **Create a Feature Branch**
+   ```bash
+   git checkout -b feature/awesome-feature
+   ```
+
+3. **Make Your Changes**
+   - Write clean, documented code
+   - Follow Solidity style guide
+   - Add/update tests
+   - Update documentation
+
+4. **Test Your Changes**
+   ```bash
+   forge test
+   forge fmt
+   ```
+
+5. **Commit Your Changes**
+   ```bash
+   git commit -m "feat: add awesome feature"
+   ```
+   
+   **Commit Message Format:**
+   - `feat:` New feature
+   - `fix:` Bug fix
+   - `docs:` Documentation update
+   - `refactor:` Code refactoring
+   - `test:` Test updates
+   - `chore:` Maintenance tasks
+
+6. **Push and Create PR**
+   ```bash
+   git push origin feature/awesome-feature
+   ```
+   
+   Open a Pull Request with:
+   - Clear description of changes
+   - Link to related issues
+   - Test results
+   - Breaking changes (if any)
+
+### Development Guidelines
+
+**Code Style:**
+- Follow [Solidity Style Guide](https://docs.soliditylang.org/en/latest/style-guide.html)
+- Use `forge fmt` before committing
+- Keep functions under 50 lines
+- Add NatSpec comments
+
+**Testing:**
+- Write tests for new features
+- Maintain >80% code coverage
+- Include edge cases
+- Test gas optimization claims
+
+**Security:**
+- Follow [Consensys Best Practices](https://consensys.github.io/smart-contract-best-practices/)
+- Use OpenZeppelin libraries
+- Add access control modifiers
+- Document all assumptions
+
+### Reporting Issues
+
+Found a bug? Have a feature request?
+
+1. **Search existing issues** to avoid duplicates
+2. **Create a new issue** with:
+   - Clear title
+   - Detailed description
+   - Steps to reproduce (for bugs)
+   - Expected vs actual behavior
+   - Environment details
+
+### Code Review Process
+
+1. Automated checks must pass (tests, linting)
+2. At least 2 core team approvals required
+3. Security review for critical changes
+4. Documentation must be updated
+5. Merge after all feedback addressed
+
+---
+
+## 📄 License
+
+This project is licensed under the **MIT License**.
+
+```
+MIT License
+
+Copyright (c) 2025 EcoVault Finance
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## 👥 Team & Contact
+
+### Core Team
+
+**EcoVault Finance Development Team**
+- Building the future of decentralized impact funding
+- Passionate about blockchain, sustainability, and social impact
+
+### Connect With Us
+
+- **Website**: [https://ecovault.finance](https://ecovault.finance)
+- **Twitter**: [@EcoVaultFinance](https://twitter.com/EcoVaultFinance)
+- **Discord**: [Join our community](https://discord.gg/ecovault)
+- **GitHub**: [EcoVault-Finance](https://github.com/EcoVault-Finance)
+- **Email**: dev@ecovault.finance
+
+### Security
+
+Found a security vulnerability? Please **DO NOT** open a public issue.
+
+**Report security issues to**: security@ecovault.finance
+
+We take security seriously and will respond within 48 hours.
+
+---
+
+## 🗺️ Roadmap
+
+### Phase 1: MVP (Q1 2025) ✅
+- [x] Diamond proxy architecture
+- [x] Identity management (ONCHAINID)
+- [x] Campaign creation & donations
+- [x] Milestone-based funding
+- [x] Basic DAO voting
+
+### Phase 2: Enhanced Features (Q2 2025) 🚧
+- [ ] Chainlink Automation integration
+- [ ] Oracle-based evidence verification
+- [ ] Advanced voting mechanisms
+- [ ] Mobile app (React Native)
+- [ ] Frontend dashboard
+
+### Phase 3: Scalability (Q3 2025) 📋
+- [ ] Layer 2 deployment (Optimism/Arbitrum)
+- [ ] Cross-chain bridge
+- [ ] ZK rollup voting
+- [ ] Enhanced analytics
+- [ ] API for third-party integrations
+
+### Phase 4: Ecosystem Growth (Q4 2025) 🌱
+- [ ] Grant programs
+- [ ] Impact NFTs
+- [ ] Carbon credit integration
+- [ ] Partnership integrations
+- [ ] Developer SDK
+
+---
+
+## 📊 Project Stats
+
+![GitHub stars](https://img.shields.io/github/stars/EcoVault-Finance/core-contracts?style=social)
+![GitHub forks](https://img.shields.io/github/forks/EcoVault-Finance/core-contracts?style=social)
+![GitHub issues](https://img.shields.io/github/issues/EcoVault-Finance/core-contracts)
+![GitHub pull requests](https://img.shields.io/github/issues-pr/EcoVault-Finance/core-contracts)
+![Lines of code](https://img.shields.io/tokei/lines/github/EcoVault-Finance/core-contracts)
+
+---
+
+## 🙏 Acknowledgments
+
+Built with support from:
+- **OpenZeppelin**: Security library foundations
+- **Chainlink**: Oracle and automation infrastructure
+- **ONCHAINID**: Decentralized identity standard
+- **Foundry**: Development toolkit
+- **Ethereum Community**: Ongoing support and feedback
+
+Special thanks to all contributors who have helped shape this project.
+
+---
+
+## 📚 Additional Resources
+
+- [EIP-2535 Diamond Standard](https://eips.ethereum.org/EIPS/eip-2535)
+- [ONCHAINID Documentation](https://docs.onchain-id.com/)
+- [Chainlink Documentation](https://docs.chain.link/)
+- [OpenZeppelin Contracts](https://docs.openzeppelin.com/contracts/)
+- [Foundry Book](https://book.getfoundry.sh/)
+- [Solidity Documentation](https://docs.soliditylang.org/)
+
+---
+
+<div align="center">
+
+**Built with ❤️ for a sustainable future**
+
+[⭐ Star us on GitHub](https://github.com/EcoVault-Finance/core-contracts) | [🐦 Follow on Twitter](https://twitter.com/EcoVaultFinance) | [💬 Join Discord](https://discord.gg/ecovault)
+
+</div>
