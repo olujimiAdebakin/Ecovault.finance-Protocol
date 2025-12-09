@@ -7,6 +7,8 @@ import {ICampaignInstance} from "../interfaces/ICampaignInstance.sol";
 import {IIdentityFacet} from "../interfaces/IIdentityFacet.sol";
 import {MinimalProxyHelper} from "../libraries/MinimalProxyHelper.sol";
 import {OwnershipFacet} from "./OwnershipFacet.sol";
+import {IERC20} from "lib/openzeppelin-contracts/contracts/interfaces/IERC20.sol";
+import {IERC20Metadata} from "lib/openzeppelin-contracts/contracts/interfaces/IERC20Metadata.sol";
 
 /**
  * @title CampaignFactoryFacet
@@ -35,6 +37,10 @@ contract CampaignFactoryFacet is OwnershipFacet{
 error Factory_InstanceInitializationFailed();
 error Factory_KYBExpired();
 error Factory_NoIdentityContract();
+error Factory_TokenNotContract();
+error Factory_TokenNotERC20();
+error Factory_NotERC20();
+error Factory_NotContract();
 
 
     // ============ EVENTS ============
@@ -200,6 +206,7 @@ error Factory_NoIdentityContract();
 
     /**
      * @notice Computes the deterministic address for a campaign before deployment.
+     * @notice Know address before deploying - Can share/promote campaign URL immediately
      * @dev Useful for frontend integration and address pre-computation.
      * @param creator The address of the campaign creator.
      * @param salt Additional salt for CREATE2 deployment.
@@ -273,7 +280,7 @@ error Factory_NoIdentityContract();
      */
     function _validateCampaignParameters(string calldata title, uint256 goalAmount, address token, uint64 duration)
         internal
-        pure
+        view
     {
         // Check for empty title
         bytes memory titleBytes = bytes(title);
@@ -291,13 +298,42 @@ error Factory_NoIdentityContract();
             revert Factory_InvalidDuration();
         }
 
-        // Note: token address can be address(0) for native token
-        // Additional validation for ERC20 tokens could be added here
-    }
+        // Check that token is not the zero address
+        if (token == address(0)) {
+            revert Factory_InvalidToken();
+        }
 
-    /**
-     * @dev Deploys a CampaignInstance using minimal proxy pattern.
-     */
+        if (token != address(0)) {
+        // Contract existence
+        if (token.code.length == 0) {
+        revert Factory_NotContract();
+    }
+    
+    // ERC20 interface check
+    try IERC20(token).balanceOf(address(this)) returns (uint256) {
+        // Optional: Also check decimals() for better validation
+        try IERC20Metadata(token).decimals() returns (uint8) {
+            // Token looks valid
+        } catch {
+            revert Factory_NotERC20();
+        }
+    } catch {
+        revert Factory_NotERC20();
+    }
+}
+    }
+/**
+ * @dev Deploys a CampaignInstance using minimal proxy pattern.
+ * @notice Creates cheap, deterministic campaign clone with initialization.
+ * @param implementation Campaign logic contract address (template).
+ * @param campaignId Unique ID for this campaign.
+ * @param diamondAddress Diamond proxy address for storage access.
+ * @param token ERC20 token address (or address(0) for native).
+ * @return campaignAddress The deployed campaign clone address.
+ * @dev Uses deterministic salt: hash(campaignId, diamondAddress, token, chainId).
+ *      Ensures same inputs → same address across all chains.
+ *      Gas efficient: ~50k gas vs 200k+ for full contract deployment.
+ */
     function _deployCampaignInstance(address implementation, uint256 campaignId, address diamondAddress, address token)
         internal
         returns (address)
@@ -392,6 +428,7 @@ instance.initializeCampaign(
         campaign.campaignAddress = campaignAddress;
         campaign.title = title;
         campaign.goalAmount = goalAmount;
+        campaign.description = description;
         campaign.erc20Token = token;
         campaign.duration = duration;
         campaign.deadline = uint64(block.timestamp + duration);

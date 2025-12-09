@@ -441,94 +441,135 @@ function retryDiamondRegistrations(uint32[] calldata pendingIds) external {
     // MILESTONE MANAGEMENT
     // ============================================
 
-    /**
-     * @notice Creates a new milestone for the campaign
-     * @dev Only callable by campaign creator. Refactored to avoid stack issues.
-     * @param milestoneTitle Title of the milestone
-     * @param milestoneDescription Description of the milestone
-     * @param percentage Percentage of goal (in basis points, 10000 = 100%)
-     * @param deadline Milestone deadline timestamp
-     * @param mType Type of milestone verification required
-     * @return milestoneId The ID of the created milestone
-     */
     function createMilestone(
-        string calldata milestoneTitle,
-        string calldata milestoneDescription,
-        uint32 percentage,
-        uint64 deadline,
-        MilestoneType mType
-    ) external override onlyInitialized onlyCreator onlyActive returns (uint32 milestoneId) {
-        // Validate inputs
-        _validateMilestoneInputs(percentage, deadline);
+    string calldata milestoneTitle,
+    string calldata milestoneDescription,
+    uint32 percentage,
+    uint64 deadline,
+    MilestoneType mType
+) external override onlyInitialized onlyCreator onlyActive returns (uint32) {
+    if (percentage == 0 || percentage > 10000) revert CampaignInstance_InvalidPercentage();
+    if (deadline <= block.timestamp) revert CampaignInstance_CampaignEnded();
 
-        // Generate milestone ID
-        milestoneId = counters.nextMilestoneId;
+    uint32 milestoneId = counters.nextMilestoneId++;
+    
+    uint256 calculatedAmount = (core.goalAmount * percentage) / 10000;
+
+    milestones[milestoneId] = Milestone({
+        id: milestoneId,
+        title: milestoneTitle,
+        description: milestoneDescription,
+        percentage: percentage,
+        calculatedAmount: calculatedAmount,
+        deadline: deadline,
+        amountWithdrawn: 0,
+        status: MilestoneStatus.Pending,
+        mType: mType,
+        evidenceURI: "",
+        locationProofHash: bytes32(0),
+        aiProofHash: bytes32(0),
+        attestationVerifiedHash: bytes32(0),
+        zk_proofVerified: bytes32(0),
+        locationVerified: false,
+        aiVerified: false,
+        attestationVerified: false,
+        zk_Verified: false,
+        submittedAt: 0,
+        verifiedAt: 0
+    });
+
+    emit MilestoneCreated(milestoneId, milestoneTitle, percentage, deadline);
+    return milestoneId;
+}
+
+    // /**
+    //  * @notice Creates a new milestone for the campaign
+    //  * @dev Only callable by campaign creator. Refactored to avoid stack issues.
+    //  * @param milestoneTitle Title of the milestone
+    //  * @param milestoneDescription Description of the milestone
+    //  * @param percentage Percentage of goal (in basis points, 10000 = 100%)
+    //  * @param deadline Milestone deadline timestamp
+    //  * @param mType Type of milestone verification required
+    //  * @return milestoneId The ID of the created milestone
+    //  */
+    // function createMilestone(
+    //     string calldata milestoneTitle,
+    //     string calldata milestoneDescription,
+    //     uint32 percentage,
+    //     uint64 deadline,
+    //     MilestoneType mType
+    // ) external override onlyInitialized onlyCreator onlyActive returns (uint32 milestoneId) {
+    //     // Validate inputs
+    //     _validateMilestoneInputs(percentage, deadline);
+
+    //     // Generate milestone ID
+    //     milestoneId = counters.nextMilestoneId;
         
-        // Store milestone
-        _storeMilestone(milestoneId, milestoneTitle, milestoneDescription, percentage, deadline, mType);
+    //     // Store milestone
+    //     _storeMilestone(milestoneId, milestoneTitle, milestoneDescription, percentage, deadline, mType);
 
         
-        emit MilestoneCreated(milestoneId, milestoneTitle, percentage, deadline);
+    //     emit MilestoneCreated(milestoneId, milestoneTitle, percentage, deadline);
 
-        return milestoneId;
-    }
+    //     return milestoneId;
+    // }
 
-    /**
-     * @dev Validates milestone creation inputs
-     * @param percentage Percentage in basis points
-     * @param deadline Milestone deadline
-     */
-    function _validateMilestoneInputs(uint32 percentage, uint64 deadline) internal view {
-        if (percentage == 0 || percentage > 10000) {
-            revert CampaignInstance_InvalidPercentage();
-        }
-        if (deadline <= block.timestamp) {
-            revert CampaignInstance_CampaignEnded();
-        }
-    }
+    // /**
+    //  * @dev Validates milestone creation inputs
+    //  * @param percentage Percentage in basis points
+    //  * @param deadline Milestone deadline
+    //  */
+    // function _validateMilestoneInputs(uint32 percentage, uint64 deadline) internal view {
+    //     if (percentage == 0 || percentage > 10000) {
+    //         revert CampaignInstance_InvalidPercentage();
+    //     }
+    //     if (deadline <= block.timestamp) {
+    //         revert CampaignInstance_CampaignEnded();
+    //     }
+    // }
 
-    /**
-     * @dev Stores milestone data in contract storage
-     * @param milestoneId ID for the milestone
-     * @param milestoneTitle Title of milestone
-     * @param milestoneDescription Description of milestone
-     * @param percentage Percentage in basis points
-     * @param deadline Milestone deadline
-     * @param mType Milestone type
-     */
-    function _storeMilestone(
-        uint32 milestoneId,
-        string calldata milestoneTitle,
-        string calldata milestoneDescription,
-        uint32 percentage,
-        uint64 deadline,
-        MilestoneType mType
-    ) internal {
-        uint256 calculatedAmount = (core.goalAmount * percentage) / 10000;
+    // /**
+    //  * @dev Stores milestone data in contract storage
+    //  * @param milestoneId ID for the milestone
+    //  * @param milestoneTitle Title of milestone
+    //  * @param milestoneDescription Description of milestone
+    //  * @param percentage Percentage in basis points
+    //  * @param deadline Milestone deadline
+    //  * @param mType Milestone type
+    //  */
+    // function _storeMilestone(
+    //     uint32 milestoneId,
+    //     string calldata milestoneTitle,
+    //     string calldata milestoneDescription,
+    //     uint32 percentage,
+    //     uint64 deadline,
+    //     MilestoneType mType
+    // ) internal {
+    //     uint256 calculatedAmount = (core.goalAmount * percentage) / 10000;
         
-        milestones[milestoneId] = Milestone({
-            id: milestoneId,
-            title: milestoneTitle,
-            description: milestoneDescription,
-            percentage: percentage,
-            calculatedAmount: calculatedAmount,
-            deadline: deadline,
-            amountWithdrawn: 0,
-            status: MilestoneStatus.Pending,
-            mType: mType,
-            evidenceURI: "",
-            locationProofHash: bytes32(0),
-            aiProofHash: bytes32(0),
-            attestationVerifiedHash: bytes32(0), 
-            zk_proofVerified: bytes32(0),
-            locationVerified: false,
-            aiVerified: false,
-            attestationVerified: false,        
-            zk_Verified: false,                 
-            submittedAt: 0,
-            verifiedAt: 0
-        });
-    }
+    //     milestones[milestoneId] = Milestone({
+    //         id: milestoneId,
+    //         title: milestoneTitle,
+    //         description: milestoneDescription,
+    //         percentage: percentage,
+    //         calculatedAmount: calculatedAmount,
+    //         deadline: deadline,
+    //         amountWithdrawn: 0,
+    //         status: MilestoneStatus.Pending,
+    //         mType: mType,
+    //         evidenceURI: "",
+    //         locationProofHash: bytes32(0),
+    //         aiProofHash: bytes32(0),
+    //         attestationVerifiedHash: bytes32(0), 
+    //         zk_proofVerified: bytes32(0),
+    //         locationVerified: false,
+    //         aiVerified: false,
+    //         attestationVerified: false,        
+    //         zk_Verified: false,                 
+    //         submittedAt: 0,
+    //         verifiedAt: 0
+    //     });
+    // }
     
     /**
      * @notice Submits evidence for a completed milestone
@@ -641,7 +682,55 @@ function retryDiamondRegistrations(uint32[] calldata pendingIds) external {
     // COORDINATION WITH DIAMOND
     // ============================================
     
-    /**
+    // /**
+    //  * @notice Processes oracle verification results from Diamond
+    //  * @dev Called by Diamond coordination layer after oracle verification
+    //  * @param milestoneId ID of the milestone being verified
+    //  * @param oracleType Type of oracle that performed verification
+    //  * @param verified Whether verification passed
+    //  * @param proofHash Hash of the verification proof
+    //  */
+    // function processOracleResult(
+    //     uint32 milestoneId,
+    //     IOracleTypes.OracleType oracleType,
+    //     bool verified,
+    //     bytes32 proofHash
+    // ) external override onlyInitialized onlyDiamond validMilestone(milestoneId) {
+    //     Milestone storage milestone = milestones[milestoneId];
+        
+    //     if (milestone.status != MilestoneStatus.Submitted) {
+    //         revert CampaignInstance_InvalidMilestoneStatus();
+    //     }
+        
+    //     // Update verification status based on oracle type
+    //     if (oracleType == IOracleTypes.OracleType.LOCATION) {
+    //         milestone.locationVerified = verified;
+    //         milestone.locationProofHash = proofHash;
+    //     } else if (oracleType == IOracleTypes.OracleType.AI) {
+    //         milestone.aiVerified = verified;
+    //         milestone.aiProofHash = proofHash;
+    //     } else if (oracleType == IOracleTypes.OracleType.ATTESTATION) {
+    //         milestone.attestationVerified = verified;
+    //         milestone.attestationVerifiedHash = proofHash;
+    //     } else if (oracleType == IOracleTypes.OracleType.ZK_PROOF) {
+    //         milestone.zk_Verified = verified;
+    //         milestone.zk_proofVerified = proofHash;
+    //     }
+        
+    //     milestone.verifiedAt = uint64(block.timestamp);
+        
+    //     // Check if all required verifications are complete
+    //     if (milestone.locationVerified && 
+    //         milestone.aiVerified && 
+    //         milestone.attestationVerified && 
+    //         milestone.zk_Verified) {
+    //         _requestDAOVoting(milestoneId);
+    //     }
+        
+    //     emit OracleResultProcessed(milestoneId, oracleType, verified);
+    // }
+
+       /**
      * @notice Processes oracle verification results from Diamond
      * @dev Called by Diamond coordination layer after oracle verification
      * @param milestoneId ID of the milestone being verified
@@ -650,44 +739,57 @@ function retryDiamondRegistrations(uint32[] calldata pendingIds) external {
      * @param proofHash Hash of the verification proof
      */
     function processOracleResult(
-        uint32 milestoneId,
-        IOracleTypes.OracleType oracleType,
-        bool verified,
-        bytes32 proofHash
-    ) external override onlyInitialized onlyDiamond validMilestone(milestoneId) {
-        Milestone storage milestone = milestones[milestoneId];
-        
-        if (milestone.status != MilestoneStatus.Submitted) {
-            revert CampaignInstance_InvalidMilestoneStatus();
-        }
-        
-        // Update verification status based on oracle type
-        if (oracleType == IOracleTypes.OracleType.LOCATION) {
-            milestone.locationVerified = verified;
-            milestone.locationProofHash = proofHash;
-        } else if (oracleType == IOracleTypes.OracleType.AI) {
-            milestone.aiVerified = verified;
-            milestone.aiProofHash = proofHash;
-        } else if (oracleType == IOracleTypes.OracleType.ATTESTATION) {
-            milestone.attestationVerified = verified;
-            milestone.attestationVerifiedHash = proofHash;
-        } else if (oracleType == IOracleTypes.OracleType.ZK_PROOF) {
-            milestone.zk_Verified = verified;
-            milestone.zk_proofVerified = proofHash;
-        }
-        
-        milestone.verifiedAt = uint64(block.timestamp);
-        
-        // Check if all required verifications are complete
-        if (milestone.locationVerified && 
-            milestone.aiVerified && 
-            milestone.attestationVerified && 
-            milestone.zk_Verified) {
-            _requestDAOVoting(milestoneId);
-        }
-        
-        emit OracleResultProcessed(milestoneId, oracleType, verified);
+    uint32 milestoneId,
+    OracleType oracleType,
+    bool verified,
+    bytes32 proofHash
+) external onlyInitialized onlyDiamond validMilestone(milestoneId) {
+    Milestone storage milestone = milestones[milestoneId];
+
+    if (milestone.status != MilestoneStatus.Submitted) {
+        revert CampaignInstance_InvalidMilestoneStatus();
     }
+
+    _applyOracleResult(milestone, oracleType, verified, proofHash);
+
+    if (_allVerificationsPassed(milestone)) {
+        _requestDAOVoting(milestoneId);
+    }
+
+    emit OracleResultProcessed(milestoneId, oracleType, verified);
+}
+
+
+function _applyOracleResult(
+    Milestone storage milestone,
+    OracleType oracleType,
+    bool verified,
+    bytes32 proofHash
+) internal {
+    if (oracleType == OracleType.LOCATION) {
+        milestone.locationVerified = verified;
+        milestone.locationProofHash = proofHash;
+    } else if (oracleType == OracleType.AI) {
+        milestone.aiVerified = verified;
+        milestone.aiProofHash = proofHash;
+    } else if (oracleType == OracleType.ATTESTATION) {
+        milestone.attestationVerified = verified;
+        milestone.attestationVerifiedHash = proofHash;
+    } else if (oracleType == OracleType.ZK_PROOF) {
+        milestone.zk_Verified = verified;
+        milestone.zk_proofVerified = proofHash;
+    }
+
+    milestone.verifiedAt = uint64(block.timestamp);
+}
+
+
+function _allVerificationsPassed(Milestone storage milestone) internal view returns (bool) {
+    return milestone.locationVerified &&
+           milestone.aiVerified &&
+           milestone.attestationVerified &&
+           milestone.zk_Verified;
+}
     
     /**
      * @notice Processes voting results from Diamond
@@ -951,15 +1053,33 @@ function getPendingRegistration(uint32 pendingId)
  * @return Array of addresses with non-zero balances
  */
 function getPendingRefunds() external view returns (address[] memory) {
-    uint256 count = 0;
+uint256 count = 0;
     
-    // Count donors with balance > 0
+    // First pass: count how many have balance > 0
     for (uint256 i = 0; i < donors.length; i++) {
         if (getDonorBalance[donors[i]] > 0) {
             count++;
         }
     }
-     }
+    
+    // If nobody to refund → return empty array early (saves gas)
+    if (count == 0) {
+        return new address[](0);
+    }
+    
+    // Second pass: fill the array
+    address[] memory pending = new address[](count);
+    uint256 index = 0;
+    
+    for (uint256 i = 0; i < donors.length; i++) {
+        address donor = donors[i];
+        if (getDonorBalance[donor] > 0) {
+            pending[index++] = donor;
+        }
+    }
+    
+    return pending;
+}
     /**
      * @notice Gets milestone data by ID
      * @param milestoneId ID of the milestone
