@@ -376,7 +376,7 @@ ICampaignInstance(campaignAddress).processVotingResult(
         emit OracleVerificationRequested(campaignId, milestoneId, oracle, requestId);
         
         // i am simulating oracle call for now
-        _simulateOracleResponse(requestId, oracleType);
+        _simulateOracleResponse(requestId);
     }
 
     /// @notice Receives oracle verification results
@@ -489,7 +489,7 @@ ICampaignInstance(campaignAddress).processVotingResult(
     }
     
     /// @dev Simulates oracle response for MVP
-    function _simulateOracleResponse(bytes32 requestId, IOracleTypes.OracleType oracleType) internal {
+    function _simulateOracleResponse(bytes32 requestId /*IOracleTypes.OracleType oracleType*/) internal {
         
         bool verified = true;
         bytes32 proofHash = keccak256(abi.encodePacked(requestId, block.timestamp));

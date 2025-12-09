@@ -2,7 +2,15 @@
 src = "src"
 out = "out"
 libs = ["lib"]
-viaIR = true
+
+# Correct settings for Foundry ≥ 0.2.0 (2024–2025)
+via_ir = true    
+optimizer = true
+optimizer_runs = 1_000_000
+
+# Optional but recommended
+ffi = false
+fs_permissions = [{ access = "read-write", path = "./"}]
 
 # viaIR: true;
 
